@@ -18,6 +18,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:workmanager/workmanager.dart';
 
+import 'screens.dart';
 import 'ui_kit.dart';
 
 Color hexColor(dynamic hex, Color fallback) {
@@ -369,6 +370,8 @@ class _LaunchFlyAppState extends State<LaunchFlyApp> with WidgetsBindingObserver
         widget.prefs.setBool('intro_done', true);
         setState(() => intro = false);
       });
+    } else if (makerEnabled(cfg.raw)) {
+      home = MakerShell(key: const ValueKey('maker'), raw: cfg.raw, primary: cfg.primary, siteUrl: cfg.url, name: cfg.name);
     } else {
       home = Shell(key: shellKey, cfg: cfg);
     }
