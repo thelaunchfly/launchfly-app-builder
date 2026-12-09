@@ -2,7 +2,9 @@
 // The dashboard sends them inside /api/app-config as `screens`; when `screens.enabled` is true
 // the app shows these screens instead of the website wrapper. Content updates need no new build.
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:lucide_icons/lucide_icons.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -23,8 +25,10 @@ class MakerScreen {
       : id = '${j['id'] ?? ''}',
         title = '${j['title'] ?? ''}',
         icon = '${j['icon'] ?? 'home'}',
+        url = '${j['url'] ?? ''}',
+        v = '${j['v'] ?? ''}',
         blocks = ((j['blocks'] as List?) ?? []).whereType<Map>().toList();
-  final String id, title, icon;
+  final String id, title, icon, url, v;
   final List<Map> blocks;
 }
 
@@ -56,7 +60,7 @@ class _MakerShellState extends State<MakerShell> {
       } else {
         Navigator.of(ctx).push(MaterialPageRoute(builder: (_) => Scaffold(
               appBar: AppBar(title: Text(all[i].title), backgroundColor: widget.primary, foregroundColor: Colors.white),
-              body: ScreenView(screen: all[i], primary: widget.primary, onLink: (l) => go(ctx, l)),
+              body: _view(all[i], ctx),
             )));
       }
       return;
@@ -69,6 +73,10 @@ class _MakerShellState extends State<MakerShell> {
     Navigator.of(ctx).push(MaterialPageRoute(builder: (_) => WebPage(url: url, color: widget.primary)));
   }
 
+  Widget _view(MakerScreen s, BuildContext ctx) => s.url.isNotEmpty
+      ? HtmlScreen(key: ValueKey('${s.id}-${s.v}'), screen: s, primary: widget.primary, onLink: (l) => go(ctx, l))
+      : ScreenView(screen: s, primary: widget.primary, onLink: (l) => go(ctx, l));
+
   static String _join(String base, String path) => base.replaceFirst(RegExp(r'/+$'), '') + path;
 
   @override
@@ -80,7 +88,7 @@ class _MakerShellState extends State<MakerShell> {
     return Scaffold(
       backgroundColor: const Color(0xFFF6F7FB),
       appBar: AppBar(title: Text(tabs[i].title, style: const TextStyle(fontWeight: FontWeight.w700)), backgroundColor: widget.primary, foregroundColor: on),
-      body: IndexedStack(index: i, children: [for (final s in tabs) ScreenView(screen: s, primary: widget.primary, onLink: (l) => go(context, l))]),
+      body: IndexedStack(index: i, children: [for (final s in tabs) _view(s, context)]),
       bottomNavigationBar: tabs.length < 2
           ? null
           : NavigationBar(
@@ -285,4 +293,74 @@ class _WebPageState extends State<WebPage> {
     final on = widget.color.computeLuminance() > .5 ? Colors.black : Colors.white;
     return Scaffold(appBar: AppBar(backgroundColor: widget.color, foregroundColor: on, toolbarHeight: 48), body: body);
   }
+}
+
+/// A screen designed in the website builder: HTML kept on the phone, so it opens instantly and offline.
+class HtmlScreen extends StatefulWidget {
+  const HtmlScreen({super.key, required this.screen, required this.primary, required this.onLink});
+  final MakerScreen screen;
+  final Color primary;
+  final void Function(String) onLink;
+  @override
+  State<HtmlScreen> createState() => _HtmlScreenState();
+}
+
+class _HtmlScreenState extends State<HtmlScreen> {
+  late final WebViewController _c;
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _c = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.white)
+      ..setNavigationDelegate(NavigationDelegate(
+        onPageFinished: (_) => mounted ? setState(() => _ready = true) : null,
+        onNavigationRequest: (r) {
+          final u = r.url;
+          if (u.startsWith('data:') || u.startsWith('about:') || u == widget.screen.url) return NavigationDecision.navigate;
+          final hash = u.indexOf('#screen-');
+          if (hash >= 0) {
+            widget.onLink('screen:${u.substring(hash + 8)}');
+          } else if (u.startsWith('http') || u.startsWith('tel:') || u.startsWith('mailto:')) {
+            widget.onLink(u);
+          }
+          return NavigationDecision.prevent;
+        },
+      ));
+    _load();
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'lfscr_${widget.screen.url}';
+    final cached = prefs.getString(key);
+    final base = widget.screen.url;
+    if (cached != null && cached.startsWith('${widget.screen.v}|')) {
+      _c.loadHtmlString(cached.substring(widget.screen.v.length + 1), baseUrl: base);
+      return;
+    }
+    try {
+      final res = await http.get(Uri.parse(base)).timeout(const Duration(seconds: 12));
+      if (res.statusCode == 200) {
+        await prefs.setString(key, '${widget.screen.v}|${res.body}');
+        _c.loadHtmlString(res.body, baseUrl: base);
+        return;
+      }
+    } catch (_) {}
+    // Offline with an older copy: show it rather than nothing.
+    if (cached != null) {
+      final nl = cached.indexOf('|');
+      _c.loadHtmlString(cached.substring(nl + 1), baseUrl: base);
+    } else {
+      _c.loadRequest(Uri.parse(base));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+        WebViewWidget(controller: _c),
+        if (!_ready) Center(child: CircularProgressIndicator(color: widget.primary, strokeWidth: 2.5)),
+      ]);
 }
