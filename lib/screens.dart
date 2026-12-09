@@ -85,18 +85,67 @@ class _MakerShellState extends State<MakerShell> {
     final tabs = all.take(5).toList();
     final i = tab.clamp(0, tabs.length - 1);
     final on = widget.primary.computeLuminance() > .5 ? Colors.black : Colors.white;
+    final html = tabs[i].url.isNotEmpty;
     return Scaffold(
       backgroundColor: const Color(0xFFF6F7FB),
-      appBar: AppBar(title: Text(tabs[i].title, style: const TextStyle(fontWeight: FontWeight.w700)), backgroundColor: widget.primary, foregroundColor: on),
-      body: IndexedStack(index: i, children: [for (final s in tabs) _view(s, context)]),
-      bottomNavigationBar: tabs.length < 2
-          ? null
-          : NavigationBar(
-              selectedIndex: i,
-              indicatorColor: widget.primary.withOpacity(.14),
-              onDestinationSelected: (n) => setState(() => tab = n),
-              destinations: [for (final s in tabs) NavigationDestination(icon: Icon(_icons[s.icon] ?? LucideIcons.circle), selectedIcon: Icon(_icons[s.icon] ?? LucideIcons.circle, color: widget.primary), label: s.title)],
+      extendBody: true,
+      // Builder screens draw their own header; block screens keep a simple title bar.
+      appBar: html ? null : AppBar(title: Text(tabs[i].title, style: const TextStyle(fontWeight: FontWeight.w700)), backgroundColor: widget.primary, foregroundColor: on),
+      body: SafeArea(top: html, bottom: false, child: IndexedStack(index: i, children: [for (final s in tabs) _view(s, context)])),
+      bottomNavigationBar: tabs.length < 2 ? null : _PillBar(tabs: tabs, index: i, color: widget.primary, onTap: (n) => setState(() => tab = n)),
+    );
+  }
+}
+
+/// Floating pill tab bar: the active tab shows its name in the brand colour.
+class _PillBar extends StatelessWidget {
+  const _PillBar({required this.tabs, required this.index, required this.color, required this.onTap});
+  final List<MakerScreen> tabs;
+  final int index;
+  final Color color;
+  final void Function(int) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = color.computeLuminance() > .5 ? Colors.black : Colors.white;
+    return SafeArea(
+      minimum: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+      child: Container(
+        height: 66,
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0F172A),
+          borderRadius: BorderRadius.circular(40),
+          boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 24, offset: Offset(0, 10))],
+        ),
+        child: Row(children: [
+          for (var n = 0; n < tabs.length; n++)
+            Expanded(
+              flex: n == index ? 2 : 1,
+              child: Semantics(
+                button: true,
+                selected: n == index,
+                label: tabs[n].title,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onTap(n),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    decoration: BoxDecoration(color: n == index ? color : Colors.transparent, borderRadius: BorderRadius.circular(30)),
+                    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Icon(_icons[tabs[n].icon] ?? LucideIcons.circle, size: 20, color: n == index ? on : Colors.white70),
+                      if (n == index) ...[
+                        const SizedBox(width: 6),
+                        Flexible(child: Text(tabs[n].title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: on, fontWeight: FontWeight.w700, fontSize: 13))),
+                      ],
+                    ]),
+                  ),
+                ),
+              ),
             ),
+        ]),
+      ),
     );
   }
 }
